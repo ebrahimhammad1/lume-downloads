@@ -1,0 +1,90 @@
+# Builds and tests the Windows native helper (desktop/native/windows/lume-native.cpp).
+#
+# The helper is plain Win32 (no third party package): a low level keyboard hook,
+# SendInput text injection, the UI Automation focused-element API and the
+# unicode clipboard. This workflow is the only place the MSVC build is proven,
+# so it compiles the helper and runs its built-in self test on windows-latest.
+name: Windows native helper
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'desktop/native/windows/**'
+      - '.github/workflows/windows-native.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    name: Build and self test (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out the branch
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Show the source under test
+        shell: cmd
+        run: |
+          git log --oneline -3
+          git rev-parse HEAD
+          dir desktop\native\windows
+
+      - name: Locate the MSVC toolchain
+        id: msvc
+        shell: cmd
+        run: |
+          set "VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
+          if not exist "%VSWHERE%" (
+            echo vswhere.exe not found & exit /b 1
+          )
+          for /f "usebackq tokens=*" %%i in (`"%VSWHERE%" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSPATH=%%i"
+          if not defined VSPATH (
+            echo No Visual Studio with the C++ toolset & exit /b 1
+          )
+          echo %VSPATH%
+          echo vspath=%VSPATH%>> "%GITHUB_OUTPUT%"
+
+      - name: Build lume-native.exe with cl
+        shell: cmd
+        run: |
+          call "${{ steps.msvc.outputs.vspath }}\VC\Auxiliary\Build\vcvars64.bat"
+          cl /nologo /std:c++17 /EHsc /W4 /O2 /DUNICODE /D_UNICODE /Fo:desktop\native\windows\ /Fe:desktop\native\windows\lume-native.exe desktop\native\windows\lume-native.cpp /link user32.lib gdi32.lib ole32.lib oleaut32.lib uuid.lib
+          if errorlevel 1 exit /b 1
+          dir desktop\native\windows\lume-native.exe
+
+      - name: Run the helper self test
+        shell: cmd
+        run: |
+          desktop\native\windows\lume-native.exe --selftest
+          if errorlevel 1 exit /b 1
+
+      - name: Check the JSON line protocol end to end
+        shell: cmd
+        run: |
+          (echo {"cmd":"ping"}) | desktop\native\windows\lume-native.exe serve > serve-out.txt
+          type serve-out.txt
+          findstr /c:"\"evt\":\"pong\"" serve-out.txt
+          if errorlevel 1 exit /b 1
+
+      - name: Summarise
+        if: always()
+        shell: cmd
+        run: |
+          echo ### Windows native helper >> "%GITHUB_STEP_SUMMARY%"
+          echo - self test exit code: %ERRORLEVEL% >> "%GITHUB_STEP_SUMMARY%"
+          if exist serve-out.txt type serve-out.txt >> "%GITHUB_STEP_SUMMARY%"
+
+      - name: Upload the built helper
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lume-native-win32-x64
+          path: |
+            desktop/native/windows/lume-native.exe
+            serve-out.txt
+          if-no-files-found: warn
