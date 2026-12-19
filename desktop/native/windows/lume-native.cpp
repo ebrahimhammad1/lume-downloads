@@ -311,8 +311,19 @@ static void EmitRaw(const std::string& line) {
   fflush(stdout);
 }
 
+static std::string g_requestId;
+
+static std::string IdField() {
+  if (g_requestId.empty()) return std::string();
+  return ",\"id\":\"" + JsonEscape(g_requestId) + "\"";
+}
+
+static void EmitEvent(const std::string& body) {
+  EmitRaw(body + IdField() + "}");
+}
+
 static void EmitError(const std::string& code, const std::string& message) {
-  EmitRaw("{\"evt\":\"error\",\"code\":\"" + JsonEscape(code) + "\",\"message\":\"" + JsonEscape(message) + "\"}");
+  EmitRaw("{\"evt\":\"error\",\"code\":\"" + JsonEscape(code) + "\",\"message\":\"" + JsonEscape(message) + "\"" + IdField() + "}");
 }
 
 // ---------------------------------------------------------------- clipboard
@@ -941,8 +952,11 @@ static DWORD g_mainThreadId = 0;
 static void HandleCommand(const std::map<std::string, JValue>& cmd) {
   auto it = cmd.find("cmd");
   std::string name = it != cmd.end() && it->second.isStr() ? it->second.s : std::string();
+  g_requestId.clear();
+  auto idIt = cmd.find("id");
+  if (idIt != cmd.end() && idIt->second.isStr()) g_requestId = idIt->second.s;
   if (name == "ping") {
-    EmitRaw("{\"evt\":\"pong\",\"pid\":" + std::to_string((long long)GetCurrentProcessId()) + ",\"version\":\"" + kVersion + "\"}");
+    EmitEvent("{\"evt\":\"pong\",\"pid\":" + std::to_string((long long)GetCurrentProcessId()) + ",\"version\":\"" + kVersion + "\"");
     return;
   }
   if (name == "inject") {
@@ -961,7 +975,7 @@ static void HandleCommand(const std::map<std::string, JValue>& cmd) {
       EmitError("inject_failed", err);
       return;
     }
-    EmitRaw("{\"evt\":\"injected\",\"chars\":" + std::to_string((long long)wide.size()) + ",\"method\":\"" + method + "\"}");
+    EmitEvent("{\"evt\":\"injected\",\"chars\":" + std::to_string((long long)wide.size()) + ",\"method\":\"" + method + "\"");
     return;
   }
   if (name == "key") {
@@ -975,7 +989,7 @@ static void HandleCommand(const std::map<std::string, JValue>& cmd) {
       EmitError("key_failed", err);
       return;
     }
-    EmitRaw("{\"evt\":\"ok\",\"what\":\"key\"}");
+    EmitEvent("{\"evt\":\"ok\",\"what\":\"key\"");
     return;
   }
   if (name == "focus") {
@@ -987,7 +1001,9 @@ static void HandleCommand(const std::map<std::string, JValue>& cmd) {
       EmitError("focus_failed", std::string("GetFocusedElement returned ") + buf);
       return;
     }
-    EmitRaw(FocusJson(info));
+    std::string focusLine = FocusJson(info);
+    if (!focusLine.empty() && focusLine.back() == '}') focusLine.pop_back();
+    EmitEvent(focusLine);
     return;
   }
   if (name == "clipboard") {
@@ -999,7 +1015,7 @@ static void HandleCommand(const std::map<std::string, JValue>& cmd) {
         EmitError("clipboard_failed", "no unicode text on the clipboard");
         return;
       }
-      EmitRaw("{\"evt\":\"clipboard\",\"text\":\"" + JsonEscape(Utf8FromWide(text)) + "\"}");
+      EmitEvent("{\"evt\":\"clipboard\",\"text\":\"" + JsonEscape(Utf8FromWide(text)) + "\"");
       return;
     }
     if (operation == "set") {
@@ -1012,7 +1028,7 @@ static void HandleCommand(const std::map<std::string, JValue>& cmd) {
         EmitError("clipboard_failed", "could not open the clipboard");
         return;
       }
-      EmitRaw("{\"evt\":\"ok\",\"what\":\"clipboard\"}");
+      EmitEvent("{\"evt\":\"ok\",\"what\":\"clipboard\"");
       return;
     }
     EmitError("bad_request", "clipboard needs op get or set");
@@ -1038,7 +1054,7 @@ static void HandleCommand(const std::map<std::string, JValue>& cmd) {
       EmitError("hook_failed", err);
       return;
     }
-    EmitRaw("{\"evt\":\"ok\",\"what\":\"watch\"}");
+    EmitEvent("{\"evt\":\"ok\",\"what\":\"watch\"");
     return;
   }
   if (name == "unwatch") {
@@ -1048,7 +1064,7 @@ static void HandleCommand(const std::map<std::string, JValue>& cmd) {
       UnhookWindowsHookEx(g_hook);
       g_hook = nullptr;
     }
-    EmitRaw("{\"evt\":\"ok\",\"what\":\"unwatch\"}");
+    EmitEvent("{\"evt\":\"ok\",\"what\":\"unwatch\"");
     return;
   }
   if (name == "quit") {
