@@ -1080,6 +1080,8 @@ static int Serve() {
   EmitRaw("{\"evt\":\"ready\",\"pid\":" + std::to_string((long long)GetCurrentProcessId()) + ",\"version\":\"" + kVersion + "\"}");
 
   std::thread reader([]() {
+    /* UI Automation lives on this thread: the reader is what answers the commands. */
+    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     std::string line;
     int ch;
     for (;;) {
@@ -1100,6 +1102,7 @@ static int Serve() {
       }
       if (ch == EOF) break;
     }
+    CoUninitialize();
     PostThreadMessageW(g_mainThreadId, WM_QUIT, 0, 0);
   });
 
