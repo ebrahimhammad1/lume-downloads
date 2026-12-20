@@ -5,6 +5,9 @@ name: Freefall Windows client (Lume build)
 # Lume passes --yes only after the owner pressed Start Call on the call panel, which is where the
 # panel shows what a drive run shares. Nothing else in the client changes.
 
+permissions:
+  contents: write
+
 on:
   workflow_dispatch:
   push:
@@ -58,3 +61,16 @@ jobs:
           name: freefall-windows-drive
           path: clients/target/release/freefall-windows.exe
           if-no-files-found: error
+
+      # The artifact needs a signed-in download; the built binary also goes onto this branch so it
+      # can be fetched like any other file in the repository.
+      - name: Keep the built binary on the branch
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item clients\target\release\freefall-windows.exe dist\freefall-windows.exe
+          git config user.name 'Lume build'
+          git config user.email 'lume-build@users.noreply.github.com'
+          git add dist/freefall-windows.exe
+          git commit -m 'Built freefall-windows.exe from the client source [skip actions]'
+          git push
