@@ -1,0 +1,48 @@
+name: Freefall Windows client (Lume build)
+
+# Builds the Windows client from Freefall's own Rust code, with the drive gate opened by the
+# owner's consent (clients/core/src/runner.rs: --mode drive is allowed when --yes is passed).
+# Lume passes --yes only after the owner pressed Start Call on the call panel, which is where the
+# panel shows what a drive run shares. Nothing else in the client changes.
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - lume-drive
+
+jobs:
+  windows-client:
+    runs-on: windows-latest
+    steps:
+      - name: Check out the client
+        uses: actions/checkout@v4
+
+      - name: Rust 1.85 (the workspace's rust-version)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.85
+
+      - name: Cache the cargo registry and target
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            clients/target
+          key: freefall-windows-${{ hashFiles('clients/Cargo.lock') }}
+
+      - name: Build the Windows client
+        run: cargo build --release --manifest-path clients/Cargo.toml -p freefall-windows
+
+      - name: Prove the binary is a Windows program and says which build it is
+        run: |
+          Get-Item clients\target\release\freefall-windows.exe | Select-Object Name,Length
+          .\clients\target\release\freefall-windows.exe --help
+
+      - name: Upload the binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: freefall-windows-drive
+          path: clients/target/release/freefall-windows.exe
+          if-no-files-found: error
