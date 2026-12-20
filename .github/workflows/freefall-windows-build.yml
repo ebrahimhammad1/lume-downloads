@@ -18,10 +18,13 @@ jobs:
       - name: Check out the client
         uses: actions/checkout@v4
 
-      - name: Rust 1.85 (the workspace's rust-version)
+      # The workspace's rust-version is 1.85, but its 2024 edition uses let-chains
+      # (`if let ... && let ...`), which the compiler stabilized in 1.88; 1.85 refuses them with
+      # E0658. The build takes the current stable, which is past that.
+      - name: Rust stable (1.88 or newer, for the 2024 edition's let-chains)
         uses: dtolnay/rust-toolchain@stable
         with:
-          toolchain: 1.85
+          toolchain: stable
 
       - name: Cache the cargo registry and target
         uses: actions/cache@v4
