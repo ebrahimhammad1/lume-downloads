@@ -38,10 +38,17 @@ jobs:
       - name: Build the Windows client
         run: cargo build --release --manifest-path clients/Cargo.toml -p freefall-windows
 
+      # `--help` is answered by the argument parser, which exits non-zero on purpose, so the
+      # step checks the words it printed instead of the exit code.
       - name: Prove the binary is a Windows program and says which build it is
+        shell: pwsh
         run: |
-          Get-Item clients\target\release\freefall-windows.exe | Select-Object Name,Length
-          .\clients\target\release\freefall-windows.exe --help
+          $exe = 'clients\target\release\freefall-windows.exe'
+          Get-Item $exe | Select-Object Name, Length
+          Get-FileHash $exe -Algorithm SHA256 | Select-Object -ExpandProperty Hash
+          $usage = (& $exe --help 2>&1 | Out-String)
+          Write-Output $usage
+          if ($usage -notmatch '--mode') { throw 'the client printed no usage' }
 
       - name: Upload the binary
         uses: actions/upload-artifact@v4
